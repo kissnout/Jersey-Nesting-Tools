@@ -11,6 +11,10 @@ Deepnest is a node application originally based on [SVGNest](https://github.com/
 - Support for DXF files (via conversion)
 - New path approximation feature for highly complex parts
 
+## No-VSTA Jersey Nesting Tools plan
+
+See [docs/NO_VSTA_CLIENT_PLAN.md](docs/NO_VSTA_CLIENT_PLAN.md) for the proposed standalone local UI workflow that allows nesting tests without the CorelDRAW VSTA add-on. Stage 1 uses SVG file exchange; direct Corel automation is a later, separately verified stage.
+
 ## Project Vision
 
 See [docs/PROJECT_VISION.md](docs/PROJECT_VISION.md) for the target architecture: turning this fork into a universal headless 2D nesting service with an HTTP Job API. It defines the project boundaries and the preferred order of development. Read it before making architectural changes.

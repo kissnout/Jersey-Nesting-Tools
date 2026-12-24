@@ -94,20 +94,22 @@ function requireNumber(config, key, { min, exclusiveMin, integer } = {}) {
 function validateEngineConfig(config) {
   if (config.rotations !== undefined) {
     if (Array.isArray(config.rotations)) {
-      if (
-        config.rotations.length === 0 ||
-        config.rotations.some(
-          (angle) => typeof angle !== "number" || !Number.isFinite(angle)
-        )
-      ) {
+      if (config.rotations.length !== 1 ||
+          typeof config.rotations[0] !== "number" ||
+          !Number.isFinite(config.rotations[0]) ||
+          config.rotations[0] !== 0) {
         throw httpError(
           400,
           "INVALID_CONFIG",
-          "config.rotations must be a non-empty array of finite angles"
+          "config.rotations is fixed to [0] for jersey pattern nesting"
         );
       }
-    } else {
-      requireNumber(config, "rotations", { min: 1, integer: true });
+    } else if (config.rotations !== 1) {
+      throw httpError(
+        400,
+        "INVALID_CONFIG",
+        "config.rotations is fixed to 1 (0 degrees) for jersey pattern nesting"
+      );
     }
   }
   requireNumber(config, "spacing", { min: 0 });

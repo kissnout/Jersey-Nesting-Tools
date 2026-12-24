@@ -132,12 +132,11 @@ function buildContext(normalized) {
 }
 
 function buildParams(options) {
-  const rotations = Array.isArray(options.rotations)
-    ? options.rotations.length
-    : options.rotations ?? 4;
   return {
     placementType: placementTypeCode(options.placementType),
-    rotations: Math.max(1, rotations),
+    // Jersey nesting is permanently fixed at 0 degrees. OpenNest supports
+    // fixed orientation through a one-entry rotation set.
+    rotations: 1,
     mutationRate: options.mutationRate ?? 10,
     populationSize: options.populationSize ?? 10,
     seed: options.seed ?? 30,
@@ -155,7 +154,7 @@ function buildParams(options) {
     edgeSamples: options.edgeSamples ?? -1,
     compactionPasses: options.compactionPasses ?? -1,
     // Native default is "all rotations on" (capped at 8 by the engine).
-    tryAllRotations: options.tryAllRotations === false ? 0 : 1,
+    tryAllRotations: 0,
     exactNfp: options.exactNfp ? 1 : 0,
     stagnationGens: options.stagnationGens ?? 0,
     exactVoids: options.exactVoids ? 1 : 0,
@@ -183,7 +182,9 @@ function toData(result, ctx, total) {
         filename,
         x: result.tx[k],
         y: result.ty[k],
-        rotation: result.angle[k],
+        // The public result is deliberately normalized to zero degrees even
+        // if a native engine implementation reports a legacy angle.
+        rotation: 0,
       });
     }
   }

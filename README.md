@@ -4,6 +4,15 @@
 
 A fast nesting tool for laser cutters and other CNC tools
 
+## Jersey CorelDRAW nesting
+
+This repository also contains the CorelDRAW jersey roll addon. It uses the
+existing OpenNest engine with actual irregular contours, a freely configurable
+fabric width and length, and permanently fixed 0-degree pattern orientation.
+Patterns are never rotated, mirrored, or scaled. See
+[`docs/JERSEY_NESTING.md`](docs/JERSEY_NESTING.md) and
+[`corel_addon/README.md`](corel_addon/README.md).
+
 Deepnest is a node application originally based on [SVGNest](https://github.com/Jack000/SVGnest)
 
 - New nesting engine with speed critical code written in C

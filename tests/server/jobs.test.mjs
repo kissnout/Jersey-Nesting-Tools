@@ -1002,7 +1002,7 @@ test("validates engine config and accepts Deepnest options", async () => {
     geometryBody([geoPart("g")], {
       config: {
         spacing: 0,
-        rotations: 4,
+        rotations: 1,
         populationSize: 4,
         mutationRate: 1,
         curveTolerance: 0.5,

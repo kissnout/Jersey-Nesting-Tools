@@ -10,7 +10,7 @@
 export const DEFAULT_ENGINE_CONFIG = {
   curveTolerance: 0.72,
   clipperScale: 10000000,
-  rotations: 4,
+  rotations: 1,
   threads: 4,
   populationSize: 10,
   mutationRate: 10,

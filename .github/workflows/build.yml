@@ -1,0 +1,100 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Install .NET Framework 4.8 reference assemblies
+        shell: pwsh
+        run: |
+          $packageRoot = Join-Path $env:RUNNER_TEMP "net48-reference"
+          nuget install Microsoft.NETFramework.ReferenceAssemblies.net48 `
+            -Version 1.0.3 -OutputDirectory $packageRoot -NonInteractive
+          $frameworkPath = Join-Path $packageRoot `
+            "Microsoft.NETFramework.ReferenceAssemblies.net48.1.0.3\build\.NETFramework\v4.8"
+          if (-not (Test-Path (Join-Path $frameworkPath "mscorlib.dll"))) {
+            throw "The .NET Framework 4.8 reference assemblies were not installed at $frameworkPath."
+          }
+          "FrameworkPathOverride=$frameworkPath" | Out-File `
+            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Ensure Visual Studio C++ build tools are installed
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} `
+            "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe is required to locate the Visual Studio installation."
+          }
+          $installationPath = & $vswhere -latest -products * -property installationPath
+          if (-not $installationPath) {
+            throw "No Visual Studio installation was found on the Windows runner."
+          }
+          $vcTools = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath
+          if (-not $vcTools) {
+            $installer = Join-Path ${env:ProgramFiles(x86)} `
+              "Microsoft Visual Studio\Installer\vs_installer.exe"
+            & $installer modify --installPath $installationPath `
+              --add Microsoft.VisualStudio.Workload.VCTools `
+              --includeRecommended --quiet --norestart --wait
+            if ($LASTEXITCODE -ne 0) {
+              throw "Visual Studio C++ workload installation failed with exit code $LASTEXITCODE."
+            }
+          }
+          "GYP_MSVS_VERSION=2022" | Out-File `
+            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install Node dependencies
+        run: npm ci
+        env:
+          GYP_MSVS_VERSION: "2022"
+          npm_config_msvs_version: "2022"
+
+      - name: Build OpenNest native addon
+        run: npm run build:native
+
+      - name: Run automated tests
+        run: node --test
+
+      - name: Build CorelDRAW addon package
+        shell: pwsh
+        run: |
+          .\build-distribution.ps1 -Output dist\Jersey-Nesting-Tools
+
+      - name: Create downloadable ZIP
+        shell: pwsh
+        run: |
+          if (Test-Path dist\Jersey-Nesting-Tools.zip) {
+            Remove-Item dist\Jersey-Nesting-Tools.zip -Force
+          }
+          Compress-Archive -Path dist\Jersey-Nesting-Tools\* -DestinationPath dist\Jersey-Nesting-Tools.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jersey-Nesting-Tools-Windows
+          path: dist/Jersey-Nesting-Tools.zip
+          if-no-files-found: error

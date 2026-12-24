@@ -39,8 +39,39 @@ jobs:
           "FrameworkPathOverride=$frameworkPath" | Out-File `
             -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Ensure Visual Studio C++ build tools are installed
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} `
+            "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe is required to locate the Visual Studio installation."
+          }
+          $installationPath = & $vswhere -latest -products * -property installationPath
+          if (-not $installationPath) {
+            throw "No Visual Studio installation was found on the Windows runner."
+          }
+          $vcTools = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath
+          if (-not $vcTools) {
+            $installer = Join-Path ${env:ProgramFiles(x86)} `
+              "Microsoft Visual Studio\Installer\vs_installer.exe"
+            & $installer modify --installPath $installationPath `
+              --add Microsoft.VisualStudio.Workload.VCTools `
+              --includeRecommended --quiet --norestart --wait
+            if ($LASTEXITCODE -ne 0) {
+              throw "Visual Studio C++ workload installation failed with exit code $LASTEXITCODE."
+            }
+          }
+          "GYP_MSVS_VERSION=2022" | Out-File `
+            -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Install Node dependencies
         run: npm ci
+        env:
+          GYP_MSVS_VERSION: "2022"
+          npm_config_msvs_version: "2022"
 
       - name: Build OpenNest native addon
         run: npm run build:native

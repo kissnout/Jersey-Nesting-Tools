@@ -44,7 +44,7 @@ function firstResult(geometry, options = {}) {
         settled = true;
         Promise.resolve(payload.abort()).finally(() => resolve(payload));
       },
-      { engine: "opennest", spacing: 0, rotations: 4, onError: reject, ...options }
+      { engine: "opennest", spacing: 0, rotations: 1, tryAllRotations: false, onError: reject, ...options }
     ).catch(reject);
   });
 }
@@ -71,7 +71,7 @@ test("opennest nests simple parts on a single sheet", { skip }, async () => {
   for (const placement of placed) {
     assert.ok(Number.isFinite(placement.x));
     assert.ok(Number.isFinite(placement.y));
-    assert.ok(Number.isFinite(placement.rotation));
+    assert.equal(placement.rotation, 0);
   }
   assert.equal(payload.status.complete, true);
   assert.equal(payload.unplaced.length, 0);
@@ -91,6 +91,69 @@ test("opennest reports over-large parts as unplaced", { skip }, async () => {
   assert.equal(payload.status.complete, false);
   assert.equal(payload.unplaced.length, 1);
   assert.equal(payload.unplaced[0].filename, "huge");
+});
+
+test("opennest supports a concave garment contour without rotating it", { skip }, async () => {
+  const concave = [
+    { x: 0, y: 0 },
+    { x: 50, y: 0 },
+    { x: 50, y: 15 },
+    { x: 35, y: 15 },
+    { x: 35, y: 50 },
+    { x: 15, y: 50 },
+    { x: 15, y: 15 },
+    { x: 0, y: 15 },
+  ];
+  const geometry = {
+    units: "mm",
+    sheets: [{ id: "sheet-1", quantity: 1, polygontree: square(100, 100) }],
+    parts: [{ id: "jersey", quantity: 1, polygontree: concave }],
+  };
+
+  const payload = await firstResult(geometry, { generations: 3 });
+  const placed = payload.data.placements.flatMap(
+    (group) => group.sheetplacements
+  );
+  assert.equal(placed.length, 1);
+  assert.equal(placed[0].rotation, 0);
+  assert.ok(placed[0].x >= 0);
+  assert.ok(placed[0].y >= 0);
+});
+
+test("fixed orientation preserves boundaries and spacing", { skip }, async () => {
+  const geometry = {
+    units: "mm",
+    sheets: [{ id: "sheet-1", quantity: 1, polygontree: square(100, 80) }],
+    parts: [
+      { id: "front", quantity: 1, polygontree: square(30, 40) },
+      { id: "back", quantity: 1, polygontree: square(30, 40) },
+    ],
+  };
+
+  const payload = await firstResult(geometry, {
+    spacing: 5,
+    sheetSpacing: 10,
+    generations: 5,
+  });
+  const placed = payload.data.placements.flatMap(
+    (group) => group.sheetplacements
+  );
+  assert.equal(payload.unplaced.length, 0);
+
+  const [first, second] = placed;
+  assert.equal(first.rotation, 0);
+  assert.equal(second.rotation, 0);
+  assert.ok(first.x >= 10 && first.y >= 10);
+  assert.ok(second.x >= 10 && second.y >= 10);
+  assert.ok(first.x + 30 <= 90 && first.y + 40 <= 70);
+  assert.ok(second.x + 30 <= 90 && second.y + 40 <= 70);
+
+  const separated =
+    first.x + 30 + 5 <= second.x ||
+    second.x + 30 + 5 <= first.x ||
+    first.y + 40 + 5 <= second.y ||
+    second.y + 40 + 5 <= first.y;
+  assert.ok(separated, "placed patterns must not overlap or violate spacing");
 });
 
 test("opennest handles a sheet with a hole (void)", { skip }, async () => {

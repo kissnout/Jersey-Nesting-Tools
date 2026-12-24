@@ -90,9 +90,18 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 New-Item -ItemType Directory -Path $distDirectory -Force | Out-Null
 
-$msbuild = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe"
-if (-not (Test-Path -LiteralPath $msbuild)) {
-    throw "MSBuild for .NET Framework was not found: $msbuild"
+$msbuild = $null
+foreach ($candidate in @(
+    (Get-Command msbuild.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source),
+    (Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe")
+)) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate)) {
+        $msbuild = $candidate
+        break
+    }
+}
+if (-not $msbuild) {
+    throw "MSBuild for .NET Framework was not found. Install Visual Studio 2022 Build Tools with .NET Framework 4.8 targeting pack."
 }
 
 $buildId = [DateTime]::UtcNow.ToString("yyyyMMddHHmmssfff")

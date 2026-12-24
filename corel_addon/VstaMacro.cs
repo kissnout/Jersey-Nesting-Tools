@@ -70,6 +70,10 @@ namespace CorelDeepnest.Runtime
             public double SheetHeight;
             public double SheetGap;
             public int SheetCount;
+            public int UnplacedCount;
+            public List<string> UnplacedIds;
+            public double UsedLength;
+            public double Utilization;
             public List<PreviewPart> Parts;
             public List<PreviewPlacement> Placements;
         }
@@ -91,13 +95,11 @@ namespace CorelDeepnest.Runtime
             public double SheetHeight;
             public double Spacing;
             public double SheetSpacing;
-            public int Rotations;
             public string PlacementType;
             public int PopulationSize;
             public int MutationRate;
             public int Seed;
             public int Generations;
-            public bool AllRotations;
             public bool ExactNfp;
             public bool ExactVoids;
             public double CurveTolerance;
@@ -584,15 +586,18 @@ namespace CorelDeepnest.Runtime
         }
 
         private static Dictionary<string, object> BuildRequest(ICorelGateway gateway,
-            NestingOptions options, out List<PreviewPart> previewParts)
+            NestingOptions options, out List<PreviewPart> previewParts,
+            out int selectedCount)
         {
             var selection = Json.Deserialize<Dictionary<string, object>>(
                 gateway.CaptureSelectionSvgJson());
             var parts = new List<object>();
             previewParts = new List<PreviewPart>();
+            selectedCount = 0;
             foreach (object partValue in
                 (System.Collections.IEnumerable)selection["parts"])
             {
+                selectedCount++;
                 var capturedPart = (Dictionary<string, object>)partValue;
                 parts.Add(new Dictionary<string, object>
                 {
@@ -623,7 +628,7 @@ namespace CorelDeepnest.Runtime
                             {
                                 { "id", "sheet-1" },
                                 { "data", binSvg },
-                                { "mode", "auto" }
+                                { "mode", "finite" }
                             }
                         },
                         { "parts", parts.ToArray() }
@@ -644,13 +649,13 @@ namespace CorelDeepnest.Runtime
             {
                 { "spacing", options.Spacing },
                 { "sheetSpacing", options.SheetSpacing },
-                { "rotations", options.Rotations },
+                { "rotations", 1 },
                 { "placementType", options.PlacementType },
                 { "populationSize", options.PopulationSize },
                 { "mutationRate", options.MutationRate },
                 { "seed", options.Seed },
                 { "generations", options.Generations },
-                { "tryAllRotations", options.AllRotations },
+                { "tryAllRotations", false },
                 { "exactNfp", options.ExactNfp },
                 { "exactVoids", options.ExactVoids },
                 { "curveTolerance", options.CurveTolerance }
@@ -784,6 +789,63 @@ namespace CorelDeepnest.Runtime
                 }
             }
 
+            int unplacedCount = 0;
+            var unplacedIds = new List<string>();
+            if (root.TryGetValue("unplaced", out value) && value != null)
+            {
+                foreach (object item in (System.Collections.IEnumerable)value)
+                {
+                    unplacedCount++;
+                    var unplaced = (Dictionary<string, object>)item;
+                    if (unplaced.ContainsKey("partId"))
+                    {
+                        unplacedIds.Add(Convert.ToString(unplaced["partId"]));
+                    }
+                }
+            }
+
+            double usedLength = 0;
+            double placedArea = 0;
+            foreach (PreviewPlacement placement in placements)
+            {
+                PreviewPart part;
+                part = parts.Find(candidate => candidate.Id == placement.PartId);
+                if (part == null)
+                {
+                    continue;
+                }
+                foreach (PreviewContour contour in part.Contours)
+                {
+                    double contourArea = 0;
+                    foreach (GeometryPoint point in contour.Points)
+                    {
+                        usedLength = Math.Max(
+                            usedLength,
+                            placement.Y + point.Y);
+                    }
+                    for (int index = 0; index < contour.Points.Count; index++)
+                    {
+                        GeometryPoint a = contour.Points[index];
+                        GeometryPoint b = contour.Points[(index + 1) % contour.Points.Count];
+                        contourArea += a.X * b.Y - b.X * a.Y;
+                    }
+                    double materialArea = Math.Abs(contourArea) / 2.0;
+                    foreach (List<GeometryPoint> hole in contour.Holes)
+                    {
+                        double holeArea = 0;
+                        for (int index = 0; index < hole.Count; index++)
+                        {
+                            GeometryPoint a = hole[index];
+                            GeometryPoint b = hole[(index + 1) % hole.Count];
+                            holeArea += a.X * b.Y - b.X * a.Y;
+                        }
+                        materialArea -= Math.Abs(holeArea) / 2.0;
+                    }
+                    placedArea += Math.Max(0, materialArea);
+                }
+            }
+            usedLength = Math.Min(usedLength, sheetHeight);
+
             if (root.TryGetValue("sheetsUsed", out value) && value != null)
             {
                 foreach (object item in (System.Collections.IEnumerable)value)
@@ -803,6 +865,12 @@ namespace CorelDeepnest.Runtime
                 SheetHeight = sheetHeight,
                 SheetGap = sheetGap,
                 SheetCount = sheetCount,
+                UnplacedCount = unplacedCount,
+                UnplacedIds = unplacedIds,
+                UsedLength = usedLength,
+                Utilization = sheetWidth * sheetHeight * sheetCount > 0
+                    ? (placedArea / (sheetWidth * sheetHeight * sheetCount)) * 100.0
+                    : 0,
                 Parts = parts,
                 Placements = placements
             };
@@ -903,11 +971,10 @@ namespace CorelDeepnest.Runtime
         private sealed class NestingForm : Form
         {
             private readonly ICorelGateway gateway;
-            private readonly NumericUpDown width = NumberInput(1000);
-            private readonly NumericUpDown height = NumberInput(500);
+            private readonly NumericUpDown width = NumberInput(150);
+            private readonly NumericUpDown height = NumberInput(100);
             private readonly NumericUpDown spacing = NumberInput(0);
             private readonly NumericUpDown sheetSpacing = NumberInput(0);
-            private readonly NumericUpDown rotations = NumberInput(4, 0);
             private readonly ComboBox placementType = new ComboBox();
             private readonly NumericUpDown populationSize = NumberInput(10, 0);
             private readonly NumericUpDown mutationRate = NumberInput(10, 0);
@@ -915,7 +982,6 @@ namespace CorelDeepnest.Runtime
             private readonly NumericUpDown generations = NumberInput(10, 0);
             private readonly NumericUpDown curveTolerance = NumberInput(0.3M, 3);
             private readonly NumericUpDown timeLimitSeconds = NumberInput(0, 0);
-            private readonly CheckBox allRotations = new CheckBox();
             private readonly CheckBox exactNfp = new CheckBox();
             private readonly CheckBox exactVoids = new CheckBox();
             private readonly ToolTip help = new ToolTip();
@@ -934,14 +1000,13 @@ namespace CorelDeepnest.Runtime
             private double lastFitness;
             private int lastPlaced;
             private int lastSheets;
+            private int selectedCount;
 
             public NestingForm(ICorelGateway gateway)
             {
                 this.gateway = gateway;
                 width.Minimum = 0.01M;
                 height.Minimum = 0.01M;
-                rotations.Minimum = 1;
-                rotations.Maximum = 3600;
                 sheetSpacing.Minimum = 0;
                 sheetSpacing.Maximum = 10000;
                 sheetSpacing.Increment = 0.5M;
@@ -961,10 +1026,6 @@ namespace CorelDeepnest.Runtime
                 placementType.Items.AddRange(new object[] { "Box", "Gravity", "Squeeze" });
                 placementType.SelectedIndex = 1;
                 placementType.Width = 100;
-                allRotations.Text = "Все повороты";
-                allRotations.Checked = true;
-                allRotations.AutoSize = true;
-                allRotations.Margin = new Padding(8, 23, 8, 0);
                 exactNfp.Text = "Точный NFP";
                 exactNfp.AutoSize = true;
                 exactNfp.Margin = new Padding(8, 23, 8, 0);
@@ -985,11 +1046,10 @@ namespace CorelDeepnest.Runtime
                     Padding = new Padding(8, 3, 8, 3)
                 };
 
-                AddField(fields, "Ширина, мм", width);
-                AddField(fields, "Высота, мм", height);
-                AddField(fields, "Зазор, мм", spacing);
-                AddField(fields, "Отступ от края, мм", sheetSpacing);
-                AddField(fields, "Вариантов поворота", rotations);
+                AddField(fields, "Ширина ткани, см", width);
+                AddField(fields, "Длина ткани, см", height);
+                AddField(fields, "Зазор, см", spacing);
+                AddField(fields, "Отступ от края, см", sheetSpacing);
 
                 var advancedFields = new FlowLayoutPanel
                 {
@@ -1008,18 +1068,15 @@ namespace CorelDeepnest.Runtime
                 AddField(advancedFields, "Поколений", generations);
                 AddField(advancedFields, "Точность, мм", curveTolerance);
                 AddField(advancedFields, "Лимит, сек", timeLimitSeconds);
-                advancedFields.Controls.Add(allRotations);
                 advancedFields.Controls.Add(exactNfp);
                 advancedFields.Controls.Add(exactVoids);
 
-                help.SetToolTip(width, "Ширина листа в миллиметрах.");
-                help.SetToolTip(height, "Высота листа в миллиметрах.");
+                help.SetToolTip(width, "Свободно задаваемая ширина рулона в сантиметрах.");
+                help.SetToolTip(height, "Свободно задаваемая длина рулона в сантиметрах.");
                 help.SetToolTip(spacing,
-                    "Минимальный зазор между деталями, мм (min separation движка).");
+                    "Минимальный зазор между деталями в сантиметрах.");
                 help.SetToolTip(sheetSpacing,
-                    "Отступ деталей от края листа, мм (sheetSpacing движка). 0 — вплотную; для сложных деталей фактический отступ больше примерно на 8×«Точность».");
-                help.SetToolTip(rotations,
-                    "Число равномерных вариантов поворота, а не градусы. 4 = 0, 90, 180 и 270.");
+                    "Отступ деталей от края ткани в сантиметрах. 0 — вплотную.");
                 help.SetToolTip(placementType,
                     "Стратегия размещения: Gravity — компактнее, Box — меньше описанный прямоугольник, Squeeze — максимально сжать.");
                 help.SetToolTip(populationSize, "Размер популяции генетического алгоритма.");
@@ -1032,8 +1089,6 @@ namespace CorelDeepnest.Runtime
                     "Точность сглаживания входной геометрии, мм. Движок также отступает сложные детали от края листа примерно на 8×это значение (на прямоугольных деталях не влияет).");
                 help.SetToolTip(timeLimitSeconds,
                     "0 — работать до кнопки «Стоп»; положительное значение — автостоп, сек.");
-                help.SetToolTip(allRotations,
-                    "Перебирать все ориентации каждой детали (до 8) для более плотной укладки.");
                 help.SetToolTip(exactNfp,
                     "Точный NFP без упрощения: детали вплотную, без зазора; медленнее.");
                 help.SetToolTip(exactVoids,
@@ -1143,7 +1198,9 @@ namespace CorelDeepnest.Runtime
                     runLimitSeconds = options.TimeLimitSeconds;
                     SaveSettings();
                     requestJson = Json.Serialize(
-                        BuildRequest(gateway, options, out previewParts));
+                        BuildRequest(gateway, options, out previewParts,
+                            out selectedCount));
+                    status.Text = "Выбранных объектов: " + selectedCount + ".";
                 }
                 catch (Exception error)
                 {
@@ -1216,9 +1273,15 @@ namespace CorelDeepnest.Runtime
                     preview.Model = jobResult.Preview;
                     completedResult = jobResult;
                     apply.Enabled = jobResult.Preview.Placements.Count > 0;
-                    status.Text = "Принят лучший вариант: деталей — " +
-                        jobResult.Preview.Placements.Count + ", листов — " +
-                        jobResult.Preview.SheetCount + ".";
+                    status.Text = "Размещено: " + jobResult.Preview.Placements.Count +
+                        ", не размещено: " + jobResult.Preview.UnplacedCount +
+                        (jobResult.Preview.UnplacedIds.Count > 0
+                            ? " (" + string.Join(", ", jobResult.Preview.UnplacedIds.ToArray()) + ")"
+                            : string.Empty) +
+                        ", использовано длины: " +
+                        (jobResult.Preview.UsedLength / 10.0).ToString("0.0") +
+                        " см, заполнение: " +
+                        jobResult.Preview.Utilization.ToString("0.0") + "%.";
                 }
 
                 run.Enabled = true;
@@ -1261,6 +1324,7 @@ namespace CorelDeepnest.Runtime
                 int seconds = (int)System.Math.Floor(span.TotalSeconds);
                 status.Text = "вариант " + lastIndex +
                     " · fitness " + lastFitness.ToString("0.###") +
+                    " · выбрано " + selectedCount +
                     " · деталей " + lastPlaced +
                     " · листов " + lastSheets + " · " +
                     (runLimitSeconds > 0
@@ -1324,17 +1388,15 @@ namespace CorelDeepnest.Runtime
             {
                 return new NestingOptions
                 {
-                    SheetWidth = Convert.ToDouble(width.Value),
-                    SheetHeight = Convert.ToDouble(height.Value),
-                    Spacing = Convert.ToDouble(spacing.Value),
-                    SheetSpacing = Convert.ToDouble(sheetSpacing.Value),
-                    Rotations = Convert.ToInt32(rotations.Value),
+                    SheetWidth = Convert.ToDouble(width.Value) * 10.0,
+                    SheetHeight = Convert.ToDouble(height.Value) * 10.0,
+                    Spacing = Convert.ToDouble(spacing.Value) * 10.0,
+                    SheetSpacing = Convert.ToDouble(sheetSpacing.Value) * 10.0,
                     PlacementType = Convert.ToString(placementType.SelectedItem),
                     PopulationSize = Convert.ToInt32(populationSize.Value),
                     MutationRate = Convert.ToInt32(mutationRate.Value),
                     Seed = Convert.ToInt32(seed.Value),
                     Generations = Convert.ToInt32(generations.Value),
-                    AllRotations = allRotations.Checked,
                     ExactNfp = exactNfp.Checked,
                     ExactVoids = exactVoids.Checked,
                     CurveTolerance = Convert.ToDouble(curveTolerance.Value),
@@ -1354,11 +1416,10 @@ namespace CorelDeepnest.Runtime
 
                     var values = Json.Deserialize<Dictionary<string, object>>(
                         File.ReadAllText(path));
-                    SetNumber(values, "sheetWidth", width);
-                    SetNumber(values, "sheetHeight", height);
-                    SetNumber(values, "spacing", spacing);
-                    SetNumber(values, "sheetSpacing", sheetSpacing);
-                    SetNumber(values, "rotations", rotations);
+                    SetNumberCm(values, "sheetWidth", width);
+                    SetNumberCm(values, "sheetHeight", height);
+                    SetNumberCm(values, "spacing", spacing);
+                    SetNumberCm(values, "sheetSpacing", sheetSpacing);
                     SetNumber(values, "populationSize", populationSize);
                     SetNumber(values, "mutationRate", mutationRate);
                     SetNumber(values, "seed", seed);
@@ -1367,7 +1428,6 @@ namespace CorelDeepnest.Runtime
                     SetNumber(values, "timeLimitSeconds", timeLimitSeconds);
 
                     SetCombo(values, "placementType", placementType);
-                    SetBool(values, "tryAllRotations", allRotations);
                     SetBool(values, "exactNfp", exactNfp);
                     SetBool(values, "exactVoids", exactVoids);
                 }
@@ -1390,13 +1450,11 @@ namespace CorelDeepnest.Runtime
                         { "sheetHeight", options.SheetHeight },
                         { "spacing", options.Spacing },
                         { "sheetSpacing", options.SheetSpacing },
-                        { "rotations", options.Rotations },
                         { "placementType", options.PlacementType },
                         { "populationSize", options.PopulationSize },
                         { "mutationRate", options.MutationRate },
                         { "seed", options.Seed },
                         { "generations", options.Generations },
-                        { "tryAllRotations", options.AllRotations },
                         { "exactNfp", options.ExactNfp },
                         { "exactVoids", options.ExactVoids },
                         { "curveTolerance", options.CurveTolerance },
@@ -1419,6 +1477,20 @@ namespace CorelDeepnest.Runtime
                 }
 
                 decimal number = Convert.ToDecimal(value);
+                control.Value = Math.Min(control.Maximum,
+                    Math.Max(control.Minimum, number));
+            }
+
+            private static void SetNumberCm(Dictionary<string, object> values,
+                string name, NumericUpDown control)
+            {
+                object value;
+                if (!values.TryGetValue(name, out value) || value == null)
+                {
+                    return;
+                }
+
+                decimal number = Convert.ToDecimal(value) / 10M;
                 control.Value = Math.Min(control.Maximum,
                     Math.Max(control.Minimum, number));
             }
@@ -1668,15 +1740,9 @@ namespace CorelDeepnest.Runtime
                     GeometryPoint point = points[index];
                     double worldX = point.X * cos - point.Y * sin + placement.X;
                     double worldY = point.X * sin + point.Y * cos + placement.Y;
-                    // Rotate the whole placement 180 degrees about the sheet
-                    // centre: (x, y) -> (W - x, H - y). This matches
-                    // `ApplyPlacements`, which applies the same rotation in Corel.
-                    // Server coordinates are Y-down from the sheet's top edge.
-                    double flippedX = sheetWidth - worldX;
-                    double flippedY = sheetHeight - worldY;
                     polygon[index] = new System.Drawing.PointF(
-                        placementSheetX + (float)flippedX * scale,
-                        originY + (float)flippedY * scale);
+                        placementSheetX + (float)worldX * scale,
+                        originY + (float)worldY * scale);
                 }
                 return polygon;
             }

@@ -44,7 +44,7 @@ The form:
   marshalled back to the form), so the UI stays responsive;
 - shows a compact status line with the best-variant index, density, part and sheet
   counts, and elapsed time (the engine reports no solve percentage);
-- renders parts, holes, rotations, and multiple sheet instances in a single row
+- renders parts, holes, and fixed 0-degree placements in a finite roll preview
   (each sheet stretched to the full available height) with horizontal scrolling;
 - keeps searching until **Stop** or the configured time limit;
 - stops instantly: the stop request is sent asynchronously and the server
@@ -53,8 +53,8 @@ The form:
 - starts the bundled server when it opens and stops it when it closes, so no
   orphan `node` process is left behind (a server left by an older build is
   detected and restarted);
-- can apply single-root results to a new `Deepnest Result HHmmss` layer (the
-  layout is rotated 180° about the sheet centre to match the preview);
+- can apply single-root results to a new `Deepnest Result HHmmss` layer
+  without rotating or scaling the original objects;
 - groups the complete Apply operation into one CorelDRAW undo step.
 
 **Apply to CorelDRAW** is disabled if a selected Corel object produced several
@@ -129,12 +129,16 @@ release notes.
 
 ## Settings
 
-The compact row contains:
+The jersey form contains:
 
-- sheet width and height in millimeters;
-- spacing in millimeters (minimum gap between parts);
-- edge offset in millimeters (minimum gap from the sheet edge; `sheetSpacing`);
-- rotation variant count (`4` means 0°, 90°, 180°, and 270°).
+- fabric width and length in centimeters;
+- pattern spacing in centimeters;
+- edge margin in centimeters;
+- nesting accuracy in millimeters;
+- calculation time limit in seconds.
+
+Pattern orientation is permanently fixed at 0 degrees. There is no rotation or
+mirroring control, and Apply translates copies only.
 
 The expandable settings row contains the native OpenNest (`nfp_nest`) engine
 settings:
@@ -144,8 +148,6 @@ settings:
 - **Mutation, %** — mutation rate (`mutationRate`);
 - **Seed** — RNG seed (`seed`);
 - **Generations** — generations per solve (`generations`);
-- **All rotations** — try every rotation, ignoring the rotation count
-  (`tryAllRotations`);
 - **Exact NFP** — use the exact (slower) no-fit-polygon (`exactNfp`);
 - **Exact voids** — exact hole handling (`exactVoids`);
 - **Tolerance, mm** — curve flattening tolerance (`curveTolerance`);

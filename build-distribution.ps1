@@ -93,27 +93,39 @@ Copy-Item -LiteralPath (Join-Path $root "corel_addon\dist\CorelDeepnest.CGSaddon
 
 Write-Host "6/6 Write README and clean up"
 $readme = @'
-Deepnest для CorelDRAW — установка
-=================================
+Jersey Nesting Tools for CorelDRAW
+==================================
 
-Всё внутри аддона: сервер (Node) уже вшит, отдельно ничего ставить не нужно.
+This package includes the CorelDRAW VSTA addon and its embedded Node/OpenNest
+server. Node.js does not need to be installed separately.
 
-1. Загрузить аддон в CorelDRAW:
-   - открой докер «Скрипты» (Scripts), выбери «Visual Studio Tools for
-     Applications»;
-   - нажми «Загрузить» (Load) и выбери файл CorelDeepnest.CGSaddon;
-   - разверни «CorelDeepnest → Main» и запусти команду.
+1. Open CorelDRAW 2025 and enable Visual Studio Tools for Applications (VSTA).
+2. Open the Scripts docker and select Visual Studio Tools for Applications.
+3. Click Load and select CorelDeepnest.CGSaddon.
+4. Expand CorelDeepnest -> Main and run NestSelectedShapes.
+5. Select vector garment patterns, enter the fabric width and length in cm,
+   spacing and edge margin, then start nesting.
 
-2. Команды:
-   - «TestDeepnestConnection» — проверка связи с сервером;
-   - «NestSelectedShapes» — разложить выделенные объекты.
+Patterns remain fixed at 0 degrees: they are never rotated, mirrored, or
+scaled by this addon. Objects that do not fit are reported as unplaced.
 
-Сервер запускается сам при открытии окна раскладки и останавливается при его
-закрытии; отдельно указывать или запускать ничего не нужно
-(http://127.0.0.1:8080).
+Commands:
+- TestDeepnestConnection: verify the embedded server.
+- NestSelectedShapes: open the jersey roll nesting form.
 
-Требования: CorelDRAW 2025 с компонентом VSTA (Visual Studio Tools for
-Applications). .NET Framework 4.8 уже есть в Windows.
+Requirements:
+- Windows 10/11
+- CorelDRAW Graphics Suite 2025 with VSTA enabled
+- .NET Framework 4.8
+
+Troubleshooting:
+- Close the nesting form and retry if a hot-reload runtime is updated.
+- Restart CorelDRAW if the addon command list changed.
+- Re-load CorelDeepnest.CGSaddon after upgrading the package.
+
+To remove:
+- Unload the addon from the Scripts docker.
+- Remove %LOCALAPPDATA%\CorelDeepnest and the loaded CGSaddon cache copy.
 '@
 [System.IO.File]::WriteAllText((Join-Path $outputDir "README.txt"), $readme)
 Copy-Item -LiteralPath (Join-Path $root "docs\DISTRIBUTION.md") (Join-Path $outputDir "BUILD.md")
